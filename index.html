@@ -354,75 +354,201 @@ const BORDER_ALL = {top:THIN,left:THIN,bottom:THIN,right:THIN};
 
 function fill(argb){ return {type:'pattern', pattern:'solid', fgColor:{argb}}; }
 
+function colLetter(n){ let s=''; while(n>0){ const m=(n-1)%26; s=String.fromCharCode(65+m)+s; n=Math.floor((n-1)/26); } return s; }
+
 async function buildExcel(year){
   const wb = new ExcelJS.Workbook();
   wb.creator = 'The Haven Khao Lak - IT';
+  const DATA_SHEET = 'บันทึกข้อมูล';
 
-  // ---- one checklist sheet per waste type (matches the hotel's monthly format) ----
-  TYPES.forEach(t=>{
-    const ws = wb.addWorksheet(t.th.substring(0,28));
-    ws.views = [{state:'frozen', ySplit:3}];
-    ws.columns = [{width:16},{width:11},{width:16}];
+  // Create สรุปภาพรวม first so it appears as the first (left-most) tab; fill it in after
+  // บันทึกข้อมูล below, once we know which rows its monthly totals land on.
+  const ws2 = wb.addWorksheet('สรุปภาพรวม');
 
-    ws.mergeCells(1,1,1,3);
-    const title = ws.getCell(1,1);
-    title.value = 'บันทึก '+t.label+' ('+t.unit+') ปี '+year+' — The Haven Khao Lak';
-    title.font = {name:'Angsana New', size:16, bold:true, color:{argb:'FFFFFFFF'}};
-    title.fill = fill(THEME.dark);
-    title.alignment = {horizontal:'center', vertical:'middle'};
-    ws.getRow(1).height = 28;
+  // ================= Sheet: บันทึกข้อมูล (all 5 waste types as columns) =================
+  const ws1 = wb.addWorksheet(DATA_SHEET);
+  ws1.views = [{state:'frozen', ySplit:2}];
+  ws1.columns = [{width:16},{width:11},{width:15},{width:16},{width:14},{width:16},{width:15}];
 
-    ['เดือน','แผนก',t.label+' ('+t.unit+')'].forEach((h,ci)=>{
-      const c = ws.getCell(2, ci+1);
-      c.value = h;
-      c.font = {name:'Angsana New', size:12, bold:true, color:{argb:'FFFFFFFF'}};
-      c.fill = fill(THEME.head);
-      c.alignment = {horizontal:'center', vertical:'middle', wrapText:true};
-      c.border = BORDER_ALL;
-    });
-    ws.getRow(2).height = 26;
+  ws1.mergeCells(1,1,1,7);
+  const t1 = ws1.getCell(1,1);
+  t1.value = 'บันทึกการตรวจนับขยะมีพิษ (Toner / Battery) ปี '+year+' — The Haven Khao Lak';
+  t1.font = {name:'Angsana New', size:16, bold:true, color:{argb:'FFFFFFFF'}};
+  t1.fill = fill(THEME.dark);
+  t1.alignment = {horizontal:'center', vertical:'middle'};
+  ws1.getRow(1).height = 28;
 
-    let r = 3;
-    for(let m=0;m<12;m++){
-      const startRow = r;
-      DEPTS.forEach((dep,i)=>{
+  ['เดือน','แผนก'].concat(TYPES.map(t=>t.label)).forEach((h,ci)=>{
+    const c = ws1.getCell(2, ci+1);
+    c.value = h;
+    c.font = {name:'Angsana New', size:12, bold:true, color:{argb:'FFFFFFFF'}};
+    c.fill = fill(THEME.head);
+    c.alignment = {horizontal:'center', vertical:'middle', wrapText:true};
+    c.border = BORDER_ALL;
+  });
+  ws1.getRow(2).height = 30;
+
+  const monthStartRows = [], monthTotalRows = [];
+  let r = 3;
+  for(let m=0;m<12;m++){
+    const startRow = r;
+    monthStartRows.push(startRow);
+    DEPTS.forEach((dep,i)=>{
+      const f = i%2===0 ? fill(THEME.zebra) : fill(THEME.white);
+      const depCell = ws1.getCell(r,2);
+      depCell.value = dep; depCell.fill = f; depCell.border = BORDER_ALL;
+      depCell.font = {name:'Angsana New', size:12}; depCell.alignment = {horizontal:'left', vertical:'middle'};
+      ws1.getCell(r,1).fill = f; ws1.getCell(r,1).border = BORDER_ALL;
+      TYPES.forEach((t, ci)=>{
         const sum = entries.filter(e=>e.year===year && e.month===m && e.dept===dep && e.typeKey===t.key)
           .reduce((s,e)=>s+(parseFloat(e.qty)||0),0);
-        const depCell = ws.getCell(r,2); depCell.value = dep;
-        const qtyCell = ws.getCell(r,3); qtyCell.value = sum || null;
-        qtyCell.numFmt = t.key==='batt23' ? '#,##0.0;;"-"' : '#,##0;;"-"';
-        const f = i%2===0 ? fill(THEME.zebra) : fill(THEME.white);
-        [1,2,3].forEach(ci=>{ const c=ws.getCell(r,ci); c.fill=f; c.border=BORDER_ALL; c.font={name:'Angsana New', size:12}; });
-        depCell.alignment = {horizontal:'left', vertical:'middle'};
-        qtyCell.alignment = {horizontal:'right', vertical:'middle'};
-        r++;
+        const cell = ws1.getCell(r,3+ci);
+        cell.value = sum || null;
+        cell.numFmt = t.key==='batt23' ? '#,##0.0;;"-"' : '#,##0;;"-"';
+        cell.fill = f; cell.border = BORDER_ALL; cell.font = {name:'Angsana New', size:12};
+        cell.alignment = {horizontal:'right', vertical:'middle'};
       });
-      ws.mergeCells(startRow,1,startRow+11,1);
-      const mcell = ws.getCell(startRow,1);
-      mcell.value = MONTH_TH[m]+' '+year;
-      mcell.font = {name:'Angsana New', size:13, bold:true, color:{argb:'FF37474F'}};
-      mcell.fill = fill(THEME.month);
-      mcell.alignment = {horizontal:'center', vertical:'middle'};
+      r++;
+    });
+    ws1.mergeCells(startRow,1,startRow+11,1);
+    const mcell = ws1.getCell(startRow,1);
+    mcell.value = MONTH_TH[m]+' '+year;
+    mcell.font = {name:'Angsana New', size:14, bold:true, color:{argb:'FF37474F'}};
+    mcell.fill = fill(THEME.month);
+    mcell.alignment = {horizontal:'center', vertical:'middle'};
 
-      const totalRow = r;
-      ws.mergeCells(totalRow,1,totalRow,2);
-      const tcell = ws.getCell(totalRow,1);
-      tcell.value = 'รวมทั้งเดือน';
-      tcell.font = {name:'Angsana New', size:12, bold:true, color:{argb:'FF37474F'}};
-      tcell.fill = fill(THEME.total);
-      tcell.alignment = {horizontal:'center', vertical:'middle'};
-      tcell.border = BORDER_ALL;
-      const sumCell = ws.getCell(totalRow,3);
-      sumCell.value = {formula:'SUM(C'+startRow+':C'+(startRow+11)+')'};
-      sumCell.numFmt = t.key==='batt23' ? '#,##0.0;;"-"' : '#,##0;;"-"';
-      sumCell.font = {name:'Angsana New', size:12, bold:true, color:{argb:'FF37474F'}};
-      sumCell.fill = fill(THEME.total);
-      sumCell.alignment = {horizontal:'right', vertical:'middle'};
-      sumCell.border = BORDER_ALL;
-      ws.getCell(totalRow,1).border = BORDER_ALL;
-      r = totalRow+1;
-    }
+    const totalRow = r;
+    monthTotalRows.push(totalRow);
+    ws1.mergeCells(totalRow,1,totalRow,2);
+    const tcell = ws1.getCell(totalRow,1);
+    tcell.value = 'รวมทั้งเดือน';
+    tcell.font = {name:'Angsana New', size:12, bold:true, color:{argb:'FF37474F'}};
+    tcell.fill = fill(THEME.total); tcell.border = BORDER_ALL;
+    tcell.alignment = {horizontal:'center', vertical:'middle'};
+    TYPES.forEach((t, ci)=>{
+      const col = 3+ci, cl = colLetter(col);
+      const cell = ws1.getCell(totalRow, col);
+      cell.value = {formula: 'SUM('+cl+startRow+':'+cl+(startRow+11)+')'};
+      cell.numFmt = t.key==='batt23' ? '#,##0.0;;"-"' : '#,##0;;"-"';
+      cell.font = {name:'Angsana New', size:12, bold:true, color:{argb:'FF37474F'}};
+      cell.fill = fill(THEME.total); cell.border = BORDER_ALL;
+      cell.alignment = {horizontal:'right', vertical:'middle'};
+    });
+    r = totalRow+1;
+  }
+  const dataFirstDeptRow = monthStartRows[0], dataLastDeptRow = monthStartRows[11]+11;
+
+  // ================= Fill สรุปภาพรวม (dashboard, linked by formula to the sheet above) =================
+  ws2.columns = [{width:14},{width:13},{width:15},{width:16},{width:14},{width:16},{width:16}];
+  ws2.mergeCells(1,1,1,7);
+  const st = ws2.getCell(1,1);
+  st.value = 'สรุปภาพรวมขยะมีพิษ ปี '+year+' — The Haven Khao Lak';
+  st.font = {name:'Angsana New', size:16, bold:true, color:{argb:'FFFFFFFF'}};
+  st.fill = fill(THEME.dark); st.alignment = {horizontal:'center', vertical:'middle'};
+  ws2.getRow(1).height = 28;
+
+  let rr = 3;
+  ws2.mergeCells(rr,1,rr,7);
+  ws2.getCell(rr,1).value = '1) ยอดรวมรายเดือน (ทุกแผนกรวมกัน)';
+  ws2.getCell(rr,1).font = {name:'Angsana New', size:13, bold:true, color:{argb:'FFFFFFFF'}};
+  ws2.getCell(rr,1).fill = fill(THEME.head);
+  rr++;
+  const header1Row = rr;
+  ['เดือน'].concat(TYPES.map(t=>t.label)).concat(['เปลี่ยนแปลง Battery (กก.) MoM']).forEach((h,ci)=>{
+    const c = ws2.getCell(rr, ci+1);
+    c.value = h; c.font = {name:'Angsana New', size:11, bold:true, color:{argb:'FFFFFFFF'}};
+    c.fill = fill(THEME.head); c.alignment = {horizontal:'center', vertical:'middle', wrapText:true}; c.border = BORDER_ALL;
   });
+  ws2.getRow(rr).height = 30;
+  rr++;
+  const monthlyFirstRow = rr;
+  for(let m=0;m<12;m++){
+    const f = m%2===0 ? fill(THEME.zebra) : fill(THEME.white);
+    const c0 = ws2.getCell(rr,1); c0.value = MONTH_TH[m]+' '+year; c0.fill=f; c0.border=BORDER_ALL; c0.font={name:'Angsana New', size:12};
+    TYPES.forEach((t,ci)=>{
+      const col = 2+ci, cl = colLetter(col);
+      const cell = ws2.getCell(rr,col);
+      cell.value = {formula: "'"+DATA_SHEET+"'!"+colLetter(3+ci)+monthTotalRows[m]};
+      cell.numFmt = t.key==='batt23' ? '#,##0.0;;"-"' : '#,##0;;"-"';
+      cell.fill=f; cell.border=BORDER_ALL; cell.font={name:'Angsana New', size:12};
+      cell.alignment = {horizontal:'right', vertical:'middle'};
+    });
+    const momCol = 2+TYPES.length, battCol = colLetter(1+TYPES.length); // column holding batt23 (last type)
+    const momCell = ws2.getCell(rr, momCol);
+    if(m===0){ momCell.value = '-'; }
+    else{
+      momCell.value = {formula: 'IF(SUM(B'+rr+':F'+rr+')=0,"-",IFERROR(('+battCol+rr+'-'+battCol+(rr-1)+')/'+battCol+(rr-1)+',"-"))'};
+      momCell.numFmt = '+0.0%;-0.0%;"-"';
+    }
+    momCell.fill=f; momCell.border=BORDER_ALL; momCell.font={name:'Angsana New', size:12};
+    momCell.alignment = {horizontal:'right', vertical:'middle'};
+    rr++;
+  }
+  const monthlyLastRow = rr-1;
+  const grandRow = rr;
+  ws2.getCell(grandRow,1).value = 'รวมทั้งปี';
+  ws2.getCell(grandRow,1).font = {name:'Angsana New', size:12, bold:true, color:{argb:'FF37474F'}};
+  ws2.getCell(grandRow,1).fill = fill(THEME.total); ws2.getCell(grandRow,1).border = BORDER_ALL;
+  TYPES.forEach((t,ci)=>{
+    const col = 2+ci, cl = colLetter(col);
+    const cell = ws2.getCell(grandRow,col);
+    cell.value = {formula: 'SUM('+cl+monthlyFirstRow+':'+cl+monthlyLastRow+')'};
+    cell.numFmt = t.key==='batt23' ? '#,##0.0;;"-"' : '#,##0;;"-"';
+    cell.font = {name:'Angsana New', size:12, bold:true, color:{argb:'FF37474F'}};
+    cell.fill = fill(THEME.total); cell.border = BORDER_ALL;
+    cell.alignment = {horizontal:'right', vertical:'middle'};
+  });
+  ws2.getCell(grandRow, 2+TYPES.length).fill = fill(THEME.total);
+  ws2.getCell(grandRow, 2+TYPES.length).border = BORDER_ALL;
+
+  rr = grandRow+2;
+  ws2.mergeCells(rr,1,rr,6);
+  ws2.getCell(rr,1).value = '2) ยอดรวมทั้งปี แยกตามแผนก';
+  ws2.getCell(rr,1).font = {name:'Angsana New', size:13, bold:true, color:{argb:'FFFFFFFF'}};
+  ws2.getCell(rr,1).fill = fill(THEME.head);
+  rr++;
+  const header2Row = rr;
+  ['แผนก'].concat(TYPES.map(t=>t.label)).forEach((h,ci)=>{
+    const c = ws2.getCell(rr, ci+1);
+    c.value = h; c.font = {name:'Angsana New', size:11, bold:true, color:{argb:'FFFFFFFF'}};
+    c.fill = fill(THEME.head); c.alignment = {horizontal:'center', vertical:'middle', wrapText:true}; c.border = BORDER_ALL;
+  });
+  ws2.getRow(rr).height = 30;
+  rr++;
+  const deptFirstRow = rr;
+  DEPTS.forEach((dep,i)=>{
+    const f = i%2===0 ? fill(THEME.zebra) : fill(THEME.white);
+    const c0 = ws2.getCell(rr,1); c0.value = dep; c0.fill=f; c0.border=BORDER_ALL; c0.font={name:'Angsana New', size:12};
+    TYPES.forEach((t,ci)=>{
+      const col = 2+ci, cl = colLetter(col), dataCol = colLetter(3+ci);
+      const cell = ws2.getCell(rr,col);
+      cell.value = {formula: "SUMIF('"+DATA_SHEET+"'!$B$"+dataFirstDeptRow+":$B$"+dataLastDeptRow+",$A"+rr+",'"+DATA_SHEET+"'!"+dataCol+"$"+dataFirstDeptRow+":"+dataCol+"$"+dataLastDeptRow+")"};
+      cell.numFmt = t.key==='batt23' ? '#,##0.0;;"-"' : '#,##0;;"-"';
+      cell.fill=f; cell.border=BORDER_ALL; cell.font={name:'Angsana New', size:12};
+      cell.alignment = {horizontal:'right', vertical:'middle'};
+    });
+    rr++;
+  });
+  const deptLastRow = rr-1;
+  const deptTotalRow = rr;
+  ws2.getCell(deptTotalRow,1).value = 'รวมทั้งปี';
+  ws2.getCell(deptTotalRow,1).font = {name:'Angsana New', size:12, bold:true, color:{argb:'FF37474F'}};
+  ws2.getCell(deptTotalRow,1).fill = fill(THEME.total); ws2.getCell(deptTotalRow,1).border = BORDER_ALL;
+  TYPES.forEach((t,ci)=>{
+    const col = 2+ci, cl = colLetter(col);
+    const cell = ws2.getCell(deptTotalRow,col);
+    cell.value = {formula: 'SUM('+cl+deptFirstRow+':'+cl+deptLastRow+')'};
+    cell.numFmt = t.key==='batt23' ? '#,##0.0;;"-"' : '#,##0;;"-"';
+    cell.font = {name:'Angsana New', size:12, bold:true, color:{argb:'FF37474F'}};
+    cell.fill = fill(THEME.total); cell.border = BORDER_ALL;
+    cell.alignment = {horizontal:'right', vertical:'middle'};
+  });
+  rr = deptTotalRow+2;
+  ws2.mergeCells(rr,1,rr,7);
+  const note = ws2.getCell(rr,1);
+  note.value = 'หมายเหตุ: ตัวเลขทุกตัวในหน้านี้ดึงมาจากชีท "'+DATA_SHEET+'" โดยอัตโนมัติ (สูตรอ้างอิง) — แก้ไขข้อมูลที่ชีทนั้น ตัวเลขที่นี่จะอัปเดตเอง ถ้าต้องการกราฟ ลากคลุมตารางแล้วกด Insert > Chart ใน Excel ได้เลย (ไฟล์นี้สร้างจากเบราว์เซอร์ จึงยังไม่ใส่กราฟสำเร็จรูปมาให้)';
+  note.font = {name:'Angsana New', size:10, italic:true, color:{argb:'FF7F7F7F'}};
+  note.alignment = {wrapText:true};
 
   // ---- photo log, grouped by month — photos are embedded directly (no external link needed) ----
   const wsP = wb.addWorksheet('รูปภาพ');
