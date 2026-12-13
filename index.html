@@ -105,7 +105,15 @@
     <div class="photo-box" id="photo-box">📷 แตะเพื่อถ่ายรูป / เลือกรูป<div id="photo-preview"></div></div>
     <input type="file" accept="image/*" id="f-photo" style="display:none">
 
-    <label style="margin-top:16px;" id="dept-rows-label-wrap"><span id="dept-rows-label">แยกจำนวนตามแผนก</span> <span id="f-qty-unit" style="color:var(--muted);"></span></label>
+    <div style="margin-top:16px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <label style="margin:0;" id="dept-rows-label-wrap"><span id="dept-rows-label">แยกจำนวนตามแผนก</span></label>
+      <span style="color:var(--muted);font-size:.8rem;">หน่วย:</span>
+      <select id="f-unit" style="width:auto;padding:4px 8px;font-size:.85rem;">
+        <option value="ชิ้น">ชิ้น</option>
+        <option value="ก้อน">ก้อน</option>
+        <option value="กก.">กก.</option>
+      </select>
+    </div>
     <div id="dept-rows"></div>
     <button class="secondary" id="btn-add-row" style="margin-top:6px;">+ เพิ่มแผนก</button>
 
@@ -225,7 +233,7 @@ function addDeptRow(){
 
 function updateQtyLabel(){
   const t = TYPES.find(t=>t.key===$('f-type').value) || TYPES[0];
-  $('f-qty-unit').textContent = '(หน่วย: '+t.unit+')';
+  $('f-unit').value = t.unit;
   const isBulkKg = t.key === 'batt23';
   $('btn-add-row').style.display = isBulkKg ? 'none' : '';
   document.getElementById('dept-rows-label').textContent = isBulkKg
@@ -279,9 +287,10 @@ $('btn-submit').addEventListener('click', async ()=>{
   $('btn-submit').disabled = true;
   try{
     const d = new Date(monthVal+'-01T00:00:00');
+    const unit = $('f-unit').value;
     for(const r of rows){
       await dbRef.push({
-        date: monthVal, year: d.getFullYear(), month: d.getMonth(), dept: r.dept, typeKey, qty: r.qty,
+        date: monthVal, year: d.getFullYear(), month: d.getMonth(), dept: r.dept, typeKey, qty: r.qty, unit,
         photoData: photoData||null, ts: Date.now()
       });
     }
@@ -312,7 +321,7 @@ function renderList(){
     const dlBtn = e.photoData ? '<button class="del" data-dl="'+e.id+'" data-name="'+escapeHtml(typeTh(e.typeKey))+'" style="color:var(--accent-dark)">⬇️</button>' : '';
     return '<div class="entry">'+img+
       '<div class="meta"><b>'+escapeHtml(e.dept)+' · '+escapeHtml(typeLabel(e.typeKey))+'</b>'+
-      '<span>'+escapeHtml(e.date)+' · '+e.qty+' '+escapeHtml(typeUnit(e.typeKey))+'</span></div>'+
+      '<span>'+escapeHtml(e.date)+' · '+e.qty+' '+escapeHtml(e.unit||typeUnit(e.typeKey))+'</span></div>'+
       dlBtn+
       '<button class="del" data-id="'+e.id+'">ลบ</button></div>';
   }).join('');
@@ -433,7 +442,7 @@ async function buildExcel(year){
     row.getCell(2).value = e.dept;
     row.getCell(3).value = typeTh(e.typeKey);
     row.getCell(4).value = e.qty;
-    row.getCell(5).value = typeUnit(e.typeKey);
+    row.getCell(5).value = e.unit||typeUnit(e.typeKey);
     for(let ci=1;ci<=6;ci++) row.getCell(ci).border = BORDER_ALL;
     const base64 = e.photoData.split(',')[1];
     const imgId = wb.addImage({base64, extension:'jpeg'});
