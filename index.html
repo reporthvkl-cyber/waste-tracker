@@ -186,11 +186,11 @@ function dataURLToBlob(dataUrl){
   return new Blob([arr], {type: mime});
 }
 
-function fillSelect(sel, items, toLabel){
+function fillSelect(sel, items, toLabel, toValue){
   sel.innerHTML='';
   items.forEach(it=>{
     const opt=document.createElement('option');
-    opt.value = it.value!==undefined?it.value:it;
+    opt.value = toValue ? toValue(it) : (it && it.value!==undefined ? it.value : it);
     opt.textContent = toLabel?toLabel(it):it;
     sel.appendChild(opt);
   });
@@ -199,7 +199,7 @@ function fillSelect(sel, items, toLabel){
 function initForm(){
   const now = new Date();
   $('f-month').value = now.toISOString().slice(0,7);
-  fillSelect($('f-type'), TYPES, t=>t.label);
+  fillSelect($('f-type'), TYPES, t=>t.label, t=>t.key);
   updateQtyLabel();
   $('f-type').addEventListener('change', updateQtyLabel);
   $('dept-rows').innerHTML='';
@@ -318,6 +318,18 @@ function renderList(){
     const img = e.photoData
       ? '<img src="'+e.photoData+'" alt="">'
       : '<div class="ph">🗑️</div>';
+    const known = TYPES.some(t=>t.key===e.typeKey);
+    if(!known){
+      const opts = TYPES.map(t=>'<option value="'+t.key+'">'+escapeHtml(t.label)+'</option>').join('');
+      return '<div class="entry" style="flex-wrap:wrap;background:#fff6e0;border-radius:8px;padding:8px;">'+img+
+        '<div class="meta"><b>'+escapeHtml(e.dept)+' · ⚠️ ประเภทขยะหาย (ข้อมูลเก่า)</b>'+
+        '<span>'+escapeHtml(e.date)+' · '+e.qty+'</span></div>'+
+        '<select class="fix-type" data-id="'+e.id+'" style="width:auto;font-size:.78rem;padding:4px 6px;">'+
+          '<option value="">ดูรูปแล้วเลือกประเภทที่ถูกต้อง</option>'+opts+
+        '</select>'+
+        '<button class="secondary fix-save" data-id="'+e.id+'" style="font-size:.78rem;">บันทึก</button>'+
+        '<button class="del" data-id="'+e.id+'">ลบ</button></div>';
+    }
     const dlBtn = e.photoData ? '<button class="del" data-dl="'+e.id+'" data-name="'+escapeHtml(typeTh(e.typeKey))+'" style="color:var(--accent-dark)">⬇️</button>' : '';
     return '<div class="entry">'+img+
       '<div class="meta"><b>'+escapeHtml(e.dept)+' · '+escapeHtml(typeLabel(e.typeKey))+'</b>'+
@@ -337,6 +349,17 @@ function renderList(){
     btn.addEventListener('click', ()=>{
       const ent = entries.find(x=>x.id===btn.dataset.dl);
       if(ent && ent.photoData) downloadSinglePhoto(ent.photoData, btn.dataset.name);
+    });
+  });
+  box.querySelectorAll('.fix-save').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const id = btn.dataset.id;
+      const sel = box.querySelector('.fix-type[data-id="'+id+'"]');
+      const newKey = sel.value;
+      if(!newKey){ alert('เลือกประเภทก่อนค่อยกดบันทึก'); return; }
+      const t = TYPES.find(x=>x.key===newKey);
+      try{ await dbRef.child(id).update({typeKey:newKey, unit:t.unit}); }
+      catch(err){ alert('แก้ไขไม่สำเร็จ'); }
     });
   });
 }
